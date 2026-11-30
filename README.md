@@ -2,7 +2,16 @@
 
 RootX is a local-first production incident investigation platform. Its target workflow is to detect a service issue, collect evidence through MCP tools, correlate that evidence, explain a likely cause, and require human approval before a simulated remediation.
 
-This repository is being built in phases. The current foundation includes the monorepo, PostgreSQL data model, API authentication/RBAC middleware, local database and Redis containers, and a responsive dashboard shell. Incident generation, live telemetry, MCP, background investigations, remediation, and real-time updates are subsequent implementation phases; the dashboard controls for those features are not connected yet.
+## Progress
+
+- [x] Project foundation, PostgreSQL schema, authentication and roles
+- [x] First incident workflow: simulate Orders API latency, detect a threshold breach, and show the stored incident
+- [ ] Additional failure scenarios and incident management
+- [ ] BullMQ worker, MCP evidence collection and investigation
+- [ ] Approval workflow, simulated remediation and recovery checks
+- [ ] Real-time updates and full deployment setup
+
+After signing in as an admin, select **Trigger database slowdown**. The backend samples latency every three seconds and creates one incident when the seeded threshold is breached. The dashboard refreshes every two seconds. **Reset simulation** stops sampling and resolves that run's incident. The chart retains the latest run until another starts.
 
 ## Requirements
 
@@ -32,14 +41,14 @@ npm run dev                 # frontend and API
 npm run build               # production frontend build
 npm run db:generate         # regenerate Prisma Client
 npm --workspace backend run db:validate
-npm run db:migrate          # create/apply the initial migration
+npm run db:migrate          # apply the initial migration
 npm run db:seed             # create local admin and service records
 docker compose down         # stop PostgreSQL and Redis
 ```
 
 ## Current local limitations
 
-Docker, PostgreSQL, and Redis were not available in the implementation workspace. The frontend production build and Prisma schema validation were verified, but database migration, seeded login, and container startup still need to be run in an environment with Docker or the local services installed.
+The frontend build and Prisma schema validation passed. The API flow was also verified using temporary PostgreSQL: migrations, login, access control, concurrent triggers, detection, deduplication, and resolution after reset. Docker Compose was not run in the workspace.
 
 ## Project layout
 

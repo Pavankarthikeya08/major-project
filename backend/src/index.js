@@ -5,6 +5,8 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import authRoutes from './routes/auth.js';
+import incidentRoutes from './routes/incidents.js';
+import { startDetectionLoop } from './incidents/simulation.js';
 import { prisma } from './config/prisma.js';
 
 const app = express();
@@ -24,6 +26,7 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 app.use('/api/auth', authRoutes);
+app.use('/api', incidentRoutes);
 app.use((req, res) => res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` }));
 app.use((error, _req, res, _next) => {
   console.error(JSON.stringify({ level: 'error', message: error.message, time: new Date().toISOString() }));
@@ -31,7 +34,9 @@ app.use((error, _req, res, _next) => {
 });
 
 const server = app.listen(port, () => console.log(`RootX API listening on http://localhost:${port}`));
+const stopDetection = startDetectionLoop();
 async function shutdown() {
+  stopDetection();
   server.close();
   await prisma.$disconnect();
   process.exit(0);

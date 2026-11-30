@@ -1,0 +1,35 @@
+import { Router } from 'express';
+import { prisma } from '../config/prisma.js';
+import { authenticate, requireRoles } from '../middleware/auth.js';
+import { simulationStatus, startSimulation, stopSimulation } from '../incidents/simulation.js';
+
+const router = Router();
+const operators = requireRoles('ADMIN', 'ENGINEER');
+const route = (handler) => (req, res, next) => Promise.resolve(handler(req, res)).catch(next);
+const onlySimulation = (_req, res, next) => {
+  if (process.env.SIMULATION_MODE !== 'true') return res.status(403).json({ error: 'Simulation mode is disabled.' });
+  next();
+};
+
+router.get('/incident-overview', authenticate, route(async (_req, res) => {
+  const [incidents, activeCount, simulation] = await Promise.all([
+    prisma.incident.findMany({
+      take: 25, orderBy: { openedAt: 'desc' },
+      include: { service: { select: { displayName: true } } },
+    }),
+    prisma.incident.count({ where: { status: { notIn: ['RESOLVED', 'CLOSED'] } } }),
+    simulationStatus(),
+  ]);
+  res.json({ incidents, activeCount, simulation });
+}));
+router.post('/simulation/trigger', authenticate, operators, onlySimulation, route(async (req, res) => {
+  if (req.body?.scenario !== 'slow-database') return res.status(400).json({ error: 'Unknown scenario.' });
+  if (!await startSimulation()) return res.status(409).json({ error: 'A simulation is already running.' });
+  res.status(202).json({ active: true });
+}));
+router.post('/simulation/reset', authenticate, operators, onlySimulation, route(async (_req, res) => {
+  await stopSimulation();
+  res.status(204).end();
+}));
+
+export default router;

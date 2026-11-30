@@ -1,0 +1,103 @@
+import { useEffect, useState } from 'react';
+import { Activity, TriangleAlert } from 'lucide-react';
+import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts';
+import { api } from '../services/api.js';
+
+const time = (value) => new Date(value).toLocaleTimeString();
+const errorText = (error) => error.response?.data?.error || 'Could not reach the RootX API.';
+
+export default function Dashboard({ user, onLogout }) {
+  const [overview, setOverview] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer;
+    async function refresh() {
+      try {
+        const { data } = await api.get('/incident-overview', { timeout: 10000 });
+        if (!cancelled) { setOverview(data); setLoadError(''); }
+      } catch (error) {
+        if (!cancelled) setLoadError(errorText(error));
+      } finally {
+        if (!cancelled) timer = setTimeout(refresh, 2000);
+      }
+    }
+    refresh();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, []);
+
+  async function changeSimulation(action) {
+    setBusy(true);
+    setActionError('');
+    try {
+      await api.post(`/simulation/${action}`, { scenario: 'slow-database' }, { timeout: 10000 });
+      // Wait for the next poll to pick up the server's committed state.
+    } catch (error) {
+      setActionError(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const { simulation, incidents, activeCount } = overview || {};
+  const samples = simulation?.samples || [];
+  const canOperate = ['ADMIN', 'ENGINEER'].includes(user.role);
+  const status = simulation?.active ? 'Running' : 'Idle';
+
+  return <div className="app-shell">
+    <header className="topbar">
+      <div className="brand"><span className="brand-mark"><Activity size={18} /></span>RootX</div>
+      <div className="top-actions">
+        <span>{user.name} · {user.role}</span>
+        <button className="primary-button" onClick={onLogout}>Sign out</button>
+      </div>
+    </header>
+    <main className="page-content">
+      <div className="page-heading">
+        <div><div className="eyebrow">LOCAL SIMULATION</div><h1>Incident overview</h1></div>
+        {simulation?.enabled && canOperate && <button className="primary-button" disabled={busy || Boolean(loadError)}
+          onClick={() => changeSimulation(simulation.active ? 'reset' : 'trigger')}>
+          <TriangleAlert size={16} /> {simulation.active ? 'Reset simulation' : 'Trigger database slowdown'}
+        </button>}
+      </div>
+      {(loadError || actionError) && <p role="alert" className="form-error">{actionError || loadError}</p>}
+      {!overview ? <p>{loadError ? 'Waiting for the API to recover.' : 'Loading incident data…'}</p> : <>
+        <div className="stat-grid">
+          <section className="stat-card"><div className="stat-label">Active incidents</div><div className="stat-value">{activeCount}</div></section>
+          <section className="stat-card"><div className="stat-label">Simulation</div><div className="stat-value">{simulation.enabled ? status : 'Disabled'}</div></section>
+        </div>
+        <div className="content-grid">
+          <section className="panel">
+            <div className="panel-header"><div><h2>Incident history</h2><p>Latest 25 incidents</p></div></div>
+            <div className="incident-list">
+              {!incidents.length && <p>No incidents recorded yet.</p>}
+              {incidents.map((incident) => <article className="incident-row" key={incident.id}>
+                <div className="incident-info">
+                  <strong>{incident.title}</strong>
+                  <div className="incident-meta">{incident.service.displayName} · {new Date(incident.openedAt).toLocaleString()}</div>
+                  <p>{incident.description}</p>
+                </div>
+                <span className="pill orange">{incident.severity}</span>
+                <span className={`status ${incident.status.toLowerCase()}`}>{incident.status.replaceAll('_', ' ')}</span>
+              </article>)}
+            </div>
+          </section>
+          <section className="panel">
+            <div className="panel-header"><div><h2>Orders API latency</h2><p>p95 in milliseconds · Latest simulation run</p></div></div>
+            {samples.length ? <ResponsiveContainer width="100%" height={200}>
+              <LineChart data={samples}>
+                <XAxis dataKey="at" tickFormatter={time} minTickGap={30} />
+                <YAxis width={55} />
+                <Tooltip labelFormatter={time} />
+                <Line dataKey="value" name="p95 (ms)" stroke="#a293ff" isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer> : <p className="incident-list">Run the database slowdown to collect telemetry.</p>}
+          </section>
+        </div>
+      </>}
+    </main>
+  </div>;
+}
