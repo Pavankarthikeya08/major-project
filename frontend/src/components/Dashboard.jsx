@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Link, useMatch } from 'react-router-dom';
+import IncidentDetail from './IncidentDetail.jsx';
 import { Activity, TriangleAlert } from 'lucide-react';
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts';
 import { api } from '../services/api.js';
@@ -7,12 +9,15 @@ const time = (value) => new Date(value).toLocaleTimeString();
 const errorText = (error) => error.response?.data?.error || 'Could not reach the RootX API.';
 
 export default function Dashboard({ user, onLogout }) {
+  const incidentId = useMatch('/incidents/:id')?.params.id;
+  const [selectedScenario, setSelectedScenario] = useState('');
   const [overview, setOverview] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (incidentId) return;
     let cancelled = false;
     let timer;
     async function refresh() {
@@ -27,13 +32,13 @@ export default function Dashboard({ user, onLogout }) {
     }
     refresh();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, []);
+  }, [incidentId]);
 
   async function changeSimulation(action) {
     setBusy(true);
     setActionError('');
     try {
-      await api.post(`/simulation/${action}`, { scenario: 'slow-database' }, { timeout: 10000 });
+      await api.post(`/simulation/${action}`, { scenario: choice }, { timeout: 10000 });
       // Wait for the next poll to pick up the server's committed state.
     } catch (error) {
       setActionError(errorText(error));
@@ -43,9 +48,12 @@ export default function Dashboard({ user, onLogout }) {
   }
 
   const { simulation, incidents, activeCount } = overview || {};
+  const options = simulation?.availableScenarios ?? [];
+  const choice = selectedScenario || options[0]?.id || '';
+  const displayedScenario = options.find(({ id }) => id === simulation?.scenarioId);
   const samples = simulation?.samples || [];
   const canOperate = ['ADMIN', 'ENGINEER'].includes(user.role);
-  const status = simulation?.active ? 'Running' : 'Idle';
+  const status = simulation?.active ? displayedScenario?.label || 'Running' : 'Idle';
 
   return <div className="app-shell">
     <header className="topbar">
@@ -55,13 +63,19 @@ export default function Dashboard({ user, onLogout }) {
         <button className="primary-button" onClick={onLogout}>Sign out</button>
       </div>
     </header>
-    <main className="page-content">
+    {incidentId ? <IncidentDetail id={incidentId} key={incidentId} /> : <main className="page-content">
       <div className="page-heading">
         <div><div className="eyebrow">LOCAL SIMULATION</div><h1>Incident overview</h1></div>
-        {simulation?.enabled && canOperate && <button className="primary-button" disabled={busy || Boolean(loadError)}
-          onClick={() => changeSimulation(simulation.active ? 'reset' : 'trigger')}>
-          <TriangleAlert size={16} /> {simulation.active ? 'Reset simulation' : 'Trigger database slowdown'}
-        </button>}
+        {simulation?.enabled && canOperate && <div className="simulation-controls">
+          {!simulation.active && <select aria-label="Simulation scenario" value={choice}
+            onChange={(event) => setSelectedScenario(event.target.value)}>
+            {options.map(({ id, label }) => <option value={id} key={id}>{label}</option>)}
+          </select>}
+          <button className="primary-button" disabled={busy || Boolean(loadError) || !choice}
+            onClick={() => changeSimulation(simulation.active ? 'reset' : 'trigger')}>
+            <TriangleAlert size={16} /> {simulation.active ? 'Reset simulation' : 'Trigger scenario'}
+          </button>
+        </div>}
       </div>
       {(loadError || actionError) && <p role="alert" className="form-error">{actionError || loadError}</p>}
       {!overview ? <p>{loadError ? 'Waiting for the API to recover.' : 'Loading incident data…'}</p> : <>
@@ -76,7 +90,7 @@ export default function Dashboard({ user, onLogout }) {
               {!incidents.length && <p>No incidents recorded yet.</p>}
               {incidents.map((incident) => <article className="incident-row" key={incident.id}>
                 <div className="incident-info">
-                  <strong>{incident.title}</strong>
+                  <Link className="incident-link" to={`/incidents/${incident.id}`}>{incident.title}</Link>
                   <div className="incident-meta">{incident.service.displayName} · {new Date(incident.openedAt).toLocaleString()}</div>
                   <p>{incident.description}</p>
                 </div>
@@ -86,18 +100,18 @@ export default function Dashboard({ user, onLogout }) {
             </div>
           </section>
           <section className="panel">
-            <div className="panel-header"><div><h2>Orders API latency</h2><p>p95 in milliseconds · Latest simulation run</p></div></div>
+            <div className="panel-header"><div><h2>{displayedScenario?.chartTitle || 'Simulation telemetry'}</h2><p>Latest simulation run</p></div></div>
             {samples.length ? <ResponsiveContainer width="100%" height={200}>
               <LineChart data={samples}>
                 <XAxis dataKey="at" tickFormatter={time} minTickGap={30} />
                 <YAxis width={55} />
-                <Tooltip labelFormatter={time} />
-                <Line dataKey="value" name="p95 (ms)" stroke="#a293ff" isAnimationActive={false} />
+                <Tooltip labelFormatter={time} formatter={(value) => [`${value} ${displayedScenario?.unit ?? ''}`, displayedScenario?.chartTitle]} />
+                <Line dataKey="value" name="Measurement" stroke="#a293ff" isAnimationActive={false} />
               </LineChart>
-            </ResponsiveContainer> : <p className="incident-list">Run the database slowdown to collect telemetry.</p>}
+            </ResponsiveContainer> : <p className="incident-list">Trigger a scenario to collect telemetry.</p>}
           </section>
         </div>
       </>}
-    </main>
+    </main>}
   </div>;
 }

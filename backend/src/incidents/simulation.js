@@ -1,8 +1,9 @@
 import { prisma } from '../config/prisma.js';
-import { detectBreach, latencyRule } from './detection.js';
+import { detectBreach } from './detection.js';
+import { defaultScenarioId, getScenario, scenarioOptions } from './scenarios.js';
 
+// Preserve the storage key used by existing database slowdown runs.
 const key = 'slow-database-simulation';
-const serviceName = 'orders-api';
 const simulationEnabled = () => process.env.SIMULATION_MODE === 'true';
 
 async function withSimulationLock(operation) {
@@ -17,14 +18,23 @@ async function loadSimulation(tx) {
 }
 
 export async function simulationStatus() {
-  return { ...await loadSimulation(prisma), enabled: simulationEnabled() };
+  const state = await loadSimulation(prisma);
+  return {
+    ...state,
+    scenarioId: state?.scenarioId ?? defaultScenarioId,
+    availableScenarios: scenarioOptions,
+    enabled: simulationEnabled(),
+  };
 }
 
-export async function startSimulation() {
+export async function startSimulation(scenario) {
   return withSimulationLock(async (tx) => {
     if ((await loadSimulation(tx))?.active) return false;
     const now = new Date().toISOString();
-    const state = { active: true, incidentId: null, samples: [{ at: now, value: 145 }] };
+    const state = {
+      active: true, incidentId: null, scenarioId: scenario.id,
+      samples: [{ at: now, value: scenario.baseline }],
+    };
     await tx.systemConfig.upsert({
       where: { key }, create: { key, value: state }, update: { value: state },
     });
@@ -55,23 +65,25 @@ export async function sampleAndDetect() {
   return withSimulationLock(async (tx) => {
     const state = await loadSimulation(tx);
     if (!state?.active) return;
+    const scenario = getScenario(state.scenarioId ?? defaultScenarioId);
+    const [min, max] = scenario.range;
     const now = Date.now();
     state.samples = [...state.samples.slice(-59), {
       at: new Date(now).toISOString(),
-      value: 1450 + Math.floor(Math.random() * 250),
+      value: min + Math.floor(Math.random() * (max - min + 1)),
     }];
-    const rule = await tx.detectionRule.findUnique({ where: { id: latencyRule.id } });
+    const rule = await tx.detectionRule.findUnique({ where: { id: scenario.rule.id } });
     const breach = detectBreach(rule, state.samples, now);
     if (breach && !state.incidentId) {
       const incident = await tx.incident.create({
         data: {
-          title: 'Orders API latency above threshold',
-          description: `Observed p95 latency of ${breach.value} ms (threshold ${breach.threshold} ms).`,
+          title: scenario.title,
+          description: `${rule.name} measured ${breach.value} ${scenario.unit} (threshold ${breach.threshold} ${scenario.unit}).`,
           source: 'detection',
           severity: rule.severity,
-          scenario: 'slow-database',
-          service: { connect: { name: serviceName } },
-          events: { create: { type: 'THRESHOLD_BREACH', message: rule.name, metadata: breach } },
+          scenario: scenario.id,
+          service: { connect: { name: scenario.service } },
+          events: { create: { type: 'THRESHOLD_BREACH', message: rule.name, metadata: { ...breach, unit: scenario.unit } } },
         },
       });
       state.incidentId = incident.id;

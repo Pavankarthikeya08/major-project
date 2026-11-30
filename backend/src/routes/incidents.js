@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../config/prisma.js';
 import { authenticate, requireRoles } from '../middleware/auth.js';
+import { getScenario } from '../incidents/scenarios.js';
 import { simulationStatus, startSimulation, stopSimulation } from '../incidents/simulation.js';
 
 const router = Router();
@@ -22,9 +23,22 @@ router.get('/incident-overview', authenticate, route(async (_req, res) => {
   ]);
   res.json({ incidents, activeCount, simulation });
 }));
+router.get('/incidents/:id', authenticate, route(async (req, res) => {
+  const incident = await prisma.incident.findUnique({
+    where: { id: req.params.id },
+    include: {
+      service: { select: { displayName: true } },
+      events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+    },
+  });
+  if (!incident) return res.status(404).json({ error: 'Incident not found.' });
+  res.json({ incident });
+}));
+
 router.post('/simulation/trigger', authenticate, operators, onlySimulation, route(async (req, res) => {
-  if (req.body?.scenario !== 'slow-database') return res.status(400).json({ error: 'Unknown scenario.' });
-  if (!await startSimulation()) return res.status(409).json({ error: 'A simulation is already running.' });
+  const scenario = getScenario(req.body?.scenario);
+  if (!scenario) return res.status(400).json({ error: 'Unknown scenario.' });
+  if (!await startSimulation(scenario)) return res.status(409).json({ error: 'A simulation is already running.' });
   res.status(202).json({ active: true });
 }));
 router.post('/simulation/reset', authenticate, operators, onlySimulation, route(async (_req, res) => {

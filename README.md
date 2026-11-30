@@ -6,12 +6,13 @@ RootX is a local-first production incident investigation platform. Its target wo
 
 - [x] Project foundation, PostgreSQL schema, authentication and roles
 - [x] First incident workflow: simulate Orders API latency, detect a threshold breach, and show the stored incident
-- [ ] Additional failure scenarios and incident management
+- [x] Redis memory pressure scenario and incident detail timeline
+- [ ] Remaining failure scenarios and incident management
 - [ ] BullMQ worker, MCP evidence collection and investigation
 - [ ] Approval workflow, simulated remediation and recovery checks
 - [ ] Real-time updates and full deployment setup
 
-After signing in as an admin, select **Trigger database slowdown**. The backend samples latency every three seconds and creates one incident when the seeded threshold is breached. The dashboard refreshes every two seconds. **Reset simulation** stops sampling and resolves that run's incident. The chart retains the latest run until another starts.
+After signing in as an admin, choose **Database slowdown** or **Redis memory pressure**, then select **Trigger scenario**. The simulator samples the selected metric every three seconds and opens one incident per run when the threshold is crossed. Click an incident title to see its status and event timeline. **Reset simulation** resolves the incident and leaves the latest chart visible until another run starts.
 
 ## Requirements
 

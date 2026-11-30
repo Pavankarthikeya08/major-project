@@ -1,6 +1,6 @@
 import dotenv from 'dotenv';
 dotenv.config({ path: new URL('../../.env', import.meta.url) });
-import { latencyRule } from '../src/incidents/detection.js';
+import { scenarioRules } from '../src/incidents/scenarios.js';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
 
@@ -25,7 +25,9 @@ try {
     { name: 'redis-cache', displayName: 'Redis', description: 'Application cache' },
   ];
   for (const service of services) await prisma.service.upsert({ where: { name: service.name }, update: service, create: service });
-  await prisma.detectionRule.upsert({ where: { id: latencyRule.id }, update: {}, create: latencyRule });
+  for (const rule of scenarioRules) {
+    await prisma.detectionRule.upsert({ where: { id: rule.id }, update: {}, create: rule });
+  }
   console.log(`Seeded admin account ${email} and ${services.length} services.`);
 } finally {
   await prisma.$disconnect();
