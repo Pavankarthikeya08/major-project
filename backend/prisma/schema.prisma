@@ -1,0 +1,249 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  ENGINEER
+  VIEWER
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IncidentStatus {
+  OPEN
+  INVESTIGATING
+  ROOT_CAUSE_IDENTIFIED
+  AWAITING_APPROVAL
+  REMEDIATING
+  RESOLVED
+  CLOSED
+}
+
+enum InvestigationStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum EvidenceType {
+  METRIC
+  LOG
+  TRACE
+  DATABASE
+  REDIS
+  DEPLOYMENT
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXECUTED
+  CANCELLED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(ENGINEER)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  auditLogs    AuditLog[]
+  approvals    RemediationApproval[]
+}
+
+model Service {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  displayName String
+  description String?
+  environment String   @default("local")
+  createdAt   DateTime @default(now())
+  incidents   Incident[]
+  deployments Deployment[]
+}
+
+model Incident {
+  id          String         @id @default(cuid())
+  title       String
+  description String
+  severity    Severity       @default(MEDIUM)
+  status      IncidentStatus @default(OPEN)
+  source      String         @default("manual")
+  scenario    String?
+  serviceId   String
+  service     Service        @relation(fields: [serviceId], references: [id])
+  openedAt    DateTime       @default(now())
+  resolvedAt  DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  events      IncidentEvent[]
+  investigations Investigation[]
+  evidence    Evidence[]
+  rootCauses  RootCause[]
+  recommendations Recommendation[]
+  approvals   RemediationApproval[]
+  @@index([status, severity, openedAt])
+}
+
+model IncidentEvent {
+  id         String   @id @default(cuid())
+  incidentId String
+  incident   Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  type       String
+  message    String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  @@index([incidentId, createdAt])
+}
+
+model Investigation {
+  id           String               @id @default(cuid())
+  incidentId   String
+  incident     Incident             @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  status       InvestigationStatus  @default(QUEUED)
+  question     String?
+  provider     String               @default("deterministic")
+  startedAt    DateTime?
+  completedAt  DateTime?
+  errorMessage String?
+  createdAt    DateTime             @default(now())
+  evidence     Evidence[]
+  rootCauses   RootCause[]
+  recommendations Recommendation[]
+  @@index([incidentId, createdAt])
+}
+
+model Evidence {
+  id             String         @id @default(cuid())
+  incidentId     String
+  incident       Incident       @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  investigationId String?
+  investigation  Investigation? @relation(fields: [investigationId], references: [id], onDelete: SetNull)
+  type           EvidenceType
+  source         String
+  summary        String
+  observedAt     DateTime
+  payload        Json
+  createdAt      DateTime       @default(now())
+  rootCauseLinks RootCauseEvidence[]
+  @@index([incidentId, observedAt])
+}
+
+model RootCause {
+  id               String          @id @default(cuid())
+  incidentId       String
+  incident         Incident        @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  investigationId  String?
+  investigation    Investigation? @relation(fields: [investigationId], references: [id], onDelete: SetNull)
+  title            String
+  explanation      String
+  confidence       Int
+  confidenceReason String
+  primary          Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+  evidenceLinks    RootCauseEvidence[]
+}
+
+model RootCauseEvidence {
+  rootCauseId String
+  evidenceId  String
+  rootCause   RootCause @relation(fields: [rootCauseId], references: [id], onDelete: Cascade)
+  evidence    Evidence  @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+  @@id([rootCauseId, evidenceId])
+}
+
+model Recommendation {
+  id              String         @id @default(cuid())
+  incidentId      String
+  incident        Incident       @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  investigationId String?
+  investigation   Investigation? @relation(fields: [investigationId], references: [id], onDelete: SetNull)
+  actionKey       String
+  title           String
+  description     String
+  reason          String
+  expectedOutcome String
+  riskLevel       String
+  sideEffects     String?
+  evidenceIds     Json
+  createdAt       DateTime       @default(now())
+}
+
+model RemediationApproval {
+  id              String         @id @default(cuid())
+  incidentId      String
+  incident        Incident       @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  requestedById   String?
+  requestedBy     User?          @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  actionKey       String
+  status          ApprovalStatus @default(PENDING)
+  reason          String
+  approvedById    String?
+  approvedAt      DateTime?
+  executedAt      DateTime?
+  result          Json?
+  createdAt       DateTime       @default(now())
+  auditLogs       AuditLog[]
+}
+
+model Deployment {
+  id          String   @id @default(cuid())
+  serviceId   String
+  service     Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  version     String
+  commitSha   String?
+  summary     String
+  status      String   @default("SUCCEEDED")
+  deployedAt  DateTime @default(now())
+  @@index([serviceId, deployedAt])
+}
+
+model DetectionRule {
+  id          String   @id @default(cuid())
+  name        String
+  metric      String
+  operator    String
+  threshold   Float
+  windowSecs  Int      @default(300)
+  severity    Severity
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id            String               @id @default(cuid())
+  userId        String?
+  user          User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  approvalId    String?
+  approval      RemediationApproval? @relation(fields: [approvalId], references: [id], onDelete: SetNull)
+  action        String
+  entityType    String
+  entityId      String?
+  metadata      Json?
+  createdAt     DateTime             @default(now())
+  @@index([entityType, entityId, createdAt])
+}
+
+model SystemConfig {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
