@@ -15,7 +15,7 @@ try {
   const passwordHash = await bcrypt.hash(password, 12);
   await prisma.user.upsert({
     where: { email },
-    update: { passwordHash, active: true, role: 'ADMIN' },
+    update: {},
     create: { email, name: 'RootX Admin', passwordHash, role: 'ADMIN' },
   });
   const services = [

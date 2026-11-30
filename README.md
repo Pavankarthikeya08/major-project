@@ -1,60 +1,73 @@
 # RootX
 
-RootX is a local-first production incident investigation platform. Its target workflow is to detect a service issue, collect evidence through MCP tools, correlate that evidence, explain a likely cause, and require human approval before a simulated remediation.
+RootX is a local incident investigation and response simulator. It records telemetry in PostgreSQL, detects threshold breaches, and sends investigations to a Redis/BullMQ worker. The worker calls a separate read-only MCP server, correlates captured evidence, and proposes a simulated recovery. An operator reviews the evidence, approves the action, then requests execution. RootX records the recovery measurement and audit trail.
 
-## Progress
+## Run with Docker Compose
 
-- [x] Project foundation, PostgreSQL schema, authentication and roles
-- [x] First incident workflow: simulate Orders API latency, detect a threshold breach, and show the stored incident
-- [x] Redis memory pressure scenario and incident detail timeline
-- [ ] Remaining failure scenarios and incident management
-- [ ] BullMQ worker, MCP evidence collection and investigation
-- [ ] Approval workflow, simulated remediation and recovery checks
-- [ ] Real-time updates and full deployment setup
-
-After signing in as an admin, choose **Database slowdown** or **Redis memory pressure**, then select **Trigger scenario**. The simulator samples the selected metric every three seconds and opens one incident per run when the threshold is crossed. Click an incident title to see its status and event timeline. **Reset simulation** resolves the incident and leaves the latest chart visible until another run starts.
-
-## Requirements
-
-- Node.js 20 or newer and npm
-- Docker Engine with the Compose plugin, or local PostgreSQL 16 and Redis 7
-
-## Start local dependencies
+Requires Docker Engine and Compose. From the repository root:
 
 ```sh
 cp .env.example .env
-docker compose up -d postgres redis
-npm install
+# Edit .env. Set a unique SEED_ADMIN_PASSWORD and a random JWT_SECRET (32+ characters).
+docker compose up --build
+```
+
+On Windows PowerShell use `Copy-Item .env.example .env` for the first command.
+
+- RootX: <http://localhost:5173>
+- API definition: <http://localhost:5173/api/openapi.json>
+- Prometheus: <http://localhost:9090>
+- Grafana: <http://localhost:3000>. The provisioned **RootX operations** dashboard shows process metrics, request latency, incident count and the current simulation measurement. Use Grafana's initial local credentials and rotate them when prompted.
+
+Compose starts PostgreSQL, Redis, a migration/seed task, API, worker, web, Prometheus and Grafana. The MCP server runs as a child process of the worker. Ports are bound to the local machine. Compose credentials and the example account are intended for local development.
+
+## Run the demo
+
+1. Sign in as the configured seed admin. The default email is `admin@rootx.local`.
+2. Pick **Database slowdown**, **Redis memory pressure**, **API failure after deployment**, **High CPU**, or **Database connection exhaustion**. Trigger the scenario.
+3. Open the incident. Watch the investigation status, threshold event, telemetry, confidence explanation, and evidence links.
+4. Approve the recommendation and select **Execute in simulator**. The worker applies the simulated recovery and checks the recorded measurement against the rule. The timeline shows the outcome.
+5. Use **Reset simulation** to end an active run without executing a recommendation. The timeline distinguishes a reset from verified recovery.
+
+Only one scenario can be active at once. The Incidents page also supports manual creation and filtering. A manual incident without telemetry can be investigated and yields an insufficient-evidence result.
+
+### AI provider
+
+The demo works without a key using the deterministic correlator. Optionally set `GEMINI_API_KEY` and `GEMINI_MODEL` in the API and worker environment to enable LangChain/Gemini tool prioritization and an evidence-linked summary. The correlator and permitted simulator actions remain deterministic. Inspect the investigation provider label to see whether a Gemini summary was accepted. Only generated scenario data and the operator's question are in scope for this demo, so keep sensitive information out of questions if using Gemini.
+
+### Roles
+
+- **Admin** can manage local accounts and detection thresholds.
+- **Engineer** can trigger scenarios, investigate and act on simulated remediation.
+- **Viewer** can read incidents, telemetry, services, deployments and remediation history.
+
+## Run without containerizing the app
+
+Use Node.js 24, PostgreSQL 16+ and Redis 7+. Create `.env` as above, or start just the backing services with `docker compose up -d postgres redis`.
+
+```sh
+npm ci
 npm run db:generate
 npm run db:migrate
 npm run db:seed
 npm run dev
 ```
 
-Then open <http://localhost:5173>. The API listens on <http://localhost:4000>.
+The development command runs Vite on port 5173 and Express on port 4000, plus a separate worker. Set connection URLs in `.env` as needed. Seed is idempotent and preserves existing passwords and rule edits.
 
-The seed admin uses the values in `.env` (`SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`). Change the example password before using the app. The API refuses to sign tokens if `JWT_SECRET` is shorter than 32 characters. Never commit `.env`.
-
-## Useful commands
+## Verification
 
 ```sh
-npm run dev                 # frontend and API
-npm run build               # production frontend build
-npm run db:generate         # regenerate Prisma Client
-npm --workspace backend run db:validate
-npm run db:migrate          # apply the initial migration
-npm run db:seed             # create local admin and service records
-docker compose down         # stop PostgreSQL and Redis
+npm test
+npm run build
 ```
 
-## Current local limitations
+The smoke test mutates data and runs each of the five scenarios. Use an isolated, seeded instance with the API, worker and Redis running and an empty Gemini key.
 
-The frontend build and Prisma schema validation passed. The API flow was also verified using temporary PostgreSQL: migrations, login, access control, concurrent triggers, detection, deduplication, and resolution after reset. Docker Compose was not run in the workspace.
+```sh
+ROOTX_TEST_URL=http://localhost:4000 SEED_ADMIN_PASSWORD=your-local-test-password npm run test:smoke
+```
 
-## Project layout
+Set `SEED_ADMIN_EMAIL` as well if it differs from the default. For Compose use `http://localhost:5173` as the test URL.
 
-- `frontend/` — React/Vite dashboard
-- `backend/` — Express API, auth middleware, and Prisma schema
-- `infrastructure/` — observability configuration (to be added in later phases)
-- `docs/` — architecture and setup notes
-- `docker-compose.yml` — local PostgreSQL and Redis dependencies
+See [architecture](docs/architecture.md) for data flow and implementation boundaries.

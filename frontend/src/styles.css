@@ -12,3 +12,17 @@
 .incident-timeline h2 { margin-top: 0; font-size: 16px; }
 .incident-timeline li { margin: 12px 0; }
 .incident-timeline p { margin: 4px 0; }
+
+.app-nav { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+.app-nav a { color: #c4b9ff; font-size: 12px; text-decoration: none; }
+.app-nav a:hover { text-decoration: underline; }
+.incident-timeline details, .incident-timeline form { margin: 10px 0; }
+.incident-timeline summary { cursor: pointer; }
+.incident-timeline pre { background: var(--bg); overflow: auto; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.incident-timeline input:not([type=checkbox]), .incident-timeline select, .page-content select {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px;
+}
+.ops-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ops-row:last-child { border-bottom: 0; }
+.ops-row small { display: block; color: var(--muted); }
+@media (max-width: 850px) { .topbar { height: auto; min-height: 58px; padding-block: 10px; gap: 14px; flex-wrap: wrap; } }

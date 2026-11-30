@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useMatch } from 'react-router-dom';
+import { useLiveData } from '../services/useLiveData.js';
+import Accounts from './Accounts.jsx';
+import Operations from './Operations.jsx';
 import IncidentDetail from './IncidentDetail.jsx';
 import { Activity, TriangleAlert } from 'lucide-react';
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts';
@@ -11,35 +14,17 @@ const errorText = (error) => error.response?.data?.error || 'Could not reach the
 export default function Dashboard({ user, onLogout }) {
   const incidentId = useMatch('/incidents/:id')?.params.id;
   const [selectedScenario, setSelectedScenario] = useState('');
-  const [overview, setOverview] = useState(null);
-  const [loadError, setLoadError] = useState('');
+  const operations = useMatch('/operations/:view')?.params.view;
+  const { data: overview, error: loadError, reload } = useLiveData(incidentId || operations ? null : '/incident-overview');
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (incidentId) return;
-    let cancelled = false;
-    let timer;
-    async function refresh() {
-      try {
-        const { data } = await api.get('/incident-overview', { timeout: 10000 });
-        if (!cancelled) { setOverview(data); setLoadError(''); }
-      } catch (error) {
-        if (!cancelled) setLoadError(errorText(error));
-      } finally {
-        if (!cancelled) timer = setTimeout(refresh, 2000);
-      }
-    }
-    refresh();
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [incidentId]);
 
   async function changeSimulation(action) {
     setBusy(true);
     setActionError('');
     try {
       await api.post(`/simulation/${action}`, { scenario: choice }, { timeout: 10000 });
-      // Wait for the next poll to pick up the server's committed state.
+      reload();
     } catch (error) {
       setActionError(errorText(error));
     } finally {
@@ -47,7 +32,7 @@ export default function Dashboard({ user, onLogout }) {
     }
   }
 
-  const { simulation, incidents, activeCount } = overview || {};
+  const { simulation, incidents, activeCount, criticalCount, resolvedCount, averageResolutionSeconds } = overview || {};
   const options = simulation?.availableScenarios ?? [];
   const choice = selectedScenario || options[0]?.id || '';
   const displayedScenario = options.find(({ id }) => id === simulation?.scenarioId);
@@ -58,12 +43,18 @@ export default function Dashboard({ user, onLogout }) {
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><span className="brand-mark"><Activity size={18} /></span>RootX</div>
+      <nav className="app-nav" aria-label="Workspace">
+        <Link to="/">Overview</Link><Link to="/operations/incidents">Incidents</Link>
+        <Link to="/operations/services">Services</Link><Link to="/operations/deployments">Deployments</Link>
+        <Link to="/operations/remediations">Remediations</Link><Link to="/operations/rules">Rules</Link>
+        {user.role === 'ADMIN' && <Link to="/operations/accounts">Accounts</Link>}
+      </nav>
       <div className="top-actions">
         <span>{user.name} · {user.role}</span>
         <button className="primary-button" onClick={onLogout}>Sign out</button>
       </div>
     </header>
-    {incidentId ? <IncidentDetail id={incidentId} key={incidentId} /> : <main className="page-content">
+    {incidentId ? <IncidentDetail id={incidentId} key={incidentId} user={user} /> : operations === 'accounts' && user.role === 'ADMIN' ? <Accounts user={user} /> : operations ? <Operations view={operations} key={operations} user={user} /> : <main className="page-content">
       <div className="page-heading">
         <div><div className="eyebrow">LOCAL SIMULATION</div><h1>Incident overview</h1></div>
         {simulation?.enabled && canOperate && <div className="simulation-controls">
@@ -81,6 +72,10 @@ export default function Dashboard({ user, onLogout }) {
       {!overview ? <p>{loadError ? 'Waiting for the API to recover.' : 'Loading incident data…'}</p> : <>
         <div className="stat-grid">
           <section className="stat-card"><div className="stat-label">Active incidents</div><div className="stat-value">{activeCount}</div></section>
+          <section className="stat-card"><div className="stat-label">Critical open</div><div className="stat-value">{criticalCount}</div></section>
+          <section className="stat-card"><div className="stat-label">Resolved</div><div className="stat-value">{resolvedCount}</div>
+            {averageResolutionSeconds !== null && <div className="stat-note">Average {Math.round(averageResolutionSeconds)} seconds</div>}
+          </section>
           <section className="stat-card"><div className="stat-label">Simulation</div><div className="stat-value">{simulation.enabled ? status : 'Disabled'}</div></section>
         </div>
         <div className="content-grid">

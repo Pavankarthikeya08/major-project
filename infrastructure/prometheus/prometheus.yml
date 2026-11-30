@@ -1,0 +1,6 @@
+global:
+  scrape_interval: 10s
+scrape_configs:
+  - job_name: rootx
+    static_configs:
+      - targets: ["api:4000"]

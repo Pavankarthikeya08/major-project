@@ -1,4 +1,5 @@
 import { prisma } from '../config/prisma.js';
+import { captureTelemetry } from './telemetry.js';
 import { detectBreach } from './detection.js';
 import { defaultScenarioId, getScenario, scenarioOptions } from './scenarios.js';
 
@@ -6,14 +7,14 @@ import { defaultScenarioId, getScenario, scenarioOptions } from './scenarios.js'
 const key = 'slow-database-simulation';
 const simulationEnabled = () => process.env.SIMULATION_MODE === 'true';
 
-async function withSimulationLock(operation) {
+export async function withSimulationLock(operation) {
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(16311725)`;
     return operation(tx);
   });
 }
 
-async function loadSimulation(tx) {
+export async function loadSimulation(tx) {
   return (await tx.systemConfig.findUnique({ where: { key } }))?.value;
 }
 
@@ -32,7 +33,7 @@ export async function startSimulation(scenario) {
     if ((await loadSimulation(tx))?.active) return false;
     const now = new Date().toISOString();
     const state = {
-      active: true, incidentId: null, scenarioId: scenario.id,
+      active: true, startedAt: now, incidentId: null, scenarioId: scenario.id,
       samples: [{ at: now, value: scenario.baseline }],
     };
     await tx.systemConfig.upsert({
@@ -47,6 +48,14 @@ export async function stopSimulation() {
     const state = await loadSimulation(tx);
     if (!state?.active) return;
     if (state.incidentId) {
+      await tx.investigation.updateMany({
+        where: { incidentId: state.incidentId, status: { in: ['QUEUED', 'RUNNING'] } },
+        data: { status: 'CANCELLED', completedAt: new Date() },
+      });
+      await tx.remediationApproval.updateMany({
+        where: { incidentId: state.incidentId, status: { in: ['PENDING', 'APPROVED'] } },
+        data: { status: 'CANCELLED' },
+      });
       const resolvedAt = new Date();
       await tx.incident.update({
         where: { id: state.incidentId },
@@ -80,12 +89,15 @@ export async function sampleAndDetect() {
           title: scenario.title,
           description: `${rule.name} measured ${breach.value} ${scenario.unit} (threshold ${breach.threshold} ${scenario.unit}).`,
           source: 'detection',
+          status: 'INVESTIGATING',
+          investigations: { create: {} },
           severity: rule.severity,
           scenario: scenario.id,
           service: { connect: { name: scenario.service } },
           events: { create: { type: 'THRESHOLD_BREACH', message: rule.name, metadata: { ...breach, unit: scenario.unit } } },
         },
       });
+      await captureTelemetry(tx, incident, scenario, state.samples, breach, state.startedAt ?? state.samples[0].at);
       state.incidentId = incident.id;
     }
     await tx.systemConfig.update({ where: { key }, data: { value: state } });
@@ -103,4 +115,9 @@ export function startDetectionLoop() {
     finally { running = false; }
   }, 3000);
   return () => clearInterval(timer);
+}
+
+export async function applySimulationRecovery(tx, state, value) {
+  const samples = [...state.samples.slice(-59), { at: new Date().toISOString(), value }];
+  await tx.systemConfig.update({ where: { key }, data: { value: { ...state, samples, active: false } } });
 }

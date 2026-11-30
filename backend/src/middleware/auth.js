@@ -8,13 +8,18 @@ const secret = () => {
   return process.env.JWT_SECRET;
 };
 
+export async function sessionUser(token) {
+  const payload = jwt.verify(token, secret(), { algorithms: ['HS256'] });
+  return prisma.user.findFirst({ where: { id: payload.sub, active: true },
+    select: { id: true, email: true, name: true, role: true } });
+}
+
 export async function authenticate(req, res, next) {
   try {
     const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
     if (!token) return res.status(401).json({ error: 'Authentication required.' });
-    const payload = jwt.verify(token, secret());
-    const user = await prisma.user.findUnique({ where: { id: payload.sub } });
-    if (!user?.active) return res.status(401).json({ error: 'Account unavailable.' });
+    const user = await sessionUser(token);
+    if (!user) return res.status(401).json({ error: 'Account unavailable.' });
     req.user = { id: user.id, email: user.email, name: user.name, role: user.role };
     next();
   } catch (error) {

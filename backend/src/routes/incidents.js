@@ -13,15 +13,18 @@ const onlySimulation = (_req, res, next) => {
 };
 
 router.get('/incident-overview', authenticate, route(async (_req, res) => {
-  const [incidents, activeCount, simulation] = await Promise.all([
+  const [incidents, activeCount, criticalCount, resolvedCount, resolution, simulation] = await Promise.all([
     prisma.incident.findMany({
       take: 25, orderBy: { openedAt: 'desc' },
       include: { service: { select: { displayName: true } } },
     }),
     prisma.incident.count({ where: { status: { notIn: ['RESOLVED', 'CLOSED'] } } }),
+    prisma.incident.count({ where: { severity: 'CRITICAL', status: { notIn: ['RESOLVED', 'CLOSED'] } } }),
+    prisma.incident.count({ where: { resolvedAt: { not: null } } }),
+    prisma.$queryRaw`SELECT AVG(EXTRACT(EPOCH FROM ("resolvedAt" - "openedAt")))::float AS seconds FROM "Incident" WHERE "resolvedAt" IS NOT NULL`,
     simulationStatus(),
   ]);
-  res.json({ incidents, activeCount, simulation });
+  res.json({ incidents, activeCount, criticalCount, resolvedCount, averageResolutionSeconds: resolution[0].seconds, simulation });
 }));
 router.get('/incidents/:id', authenticate, route(async (req, res) => {
   const incident = await prisma.incident.findUnique({
@@ -29,10 +32,20 @@ router.get('/incidents/:id', authenticate, route(async (req, res) => {
     include: {
       service: { select: { displayName: true } },
       events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+      investigations: { orderBy: { createdAt: 'desc' } },
+      evidence: { where: { investigationId: null }, orderBy: { observedAt: 'asc' } },
+      rootCauses: { orderBy: { createdAt: 'desc' }, include: { evidenceLinks: true } },
+      recommendations: { orderBy: { createdAt: 'desc' } },
+      approvals: { orderBy: { createdAt: 'desc' }, include: { auditLogs: { orderBy: { createdAt: 'asc' } } } },
     },
   });
   if (!incident) return res.status(404).json({ error: 'Incident not found.' });
   res.json({ incident });
+}));
+
+router.get('/simulation/status', authenticate, route(async (_req, res) => res.json(await simulationStatus())));
+router.get('/simulation/scenarios', authenticate, route(async (_req, res) => {
+  res.json({ scenarios: (await simulationStatus()).availableScenarios });
 }));
 
 router.post('/simulation/trigger', authenticate, operators, onlySimulation, route(async (req, res) => {

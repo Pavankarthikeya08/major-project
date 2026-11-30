@@ -8,13 +8,16 @@
     "backend"
   ],
   "scripts": {
-    "dev": "concurrently -k -n api,web -c blue,green \"npm:dev:api\" \"npm:dev:web\"",
+    "dev": "concurrently -k -n api,worker,web \"npm:dev:api\" \"npm:dev:worker\" \"npm:dev:web\"",
     "dev:api": "npm --workspace backend run dev",
     "dev:web": "npm --workspace frontend run dev",
     "build": "npm --workspace frontend run build",
     "db:generate": "npm --workspace backend run db:generate",
     "db:migrate": "npm --workspace backend run db:migrate",
-    "db:seed": "npm --workspace backend run db:seed"
+    "db:seed": "npm --workspace backend run db:seed",
+    "dev:worker": "npm --workspace backend run worker",
+    "test": "node --test backend/test/*.test.js",
+    "test:smoke": "node backend/test/smoke.js"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

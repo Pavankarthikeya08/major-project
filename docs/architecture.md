@@ -1,21 +1,23 @@
 # RootX architecture
 
-RootX will run as a local-first monorepo. The browser dashboard talks to the Express API over REST and Socket.IO. The API owns authentication, incident lifecycle, approvals, audit records, and job submission. A separate worker processes BullMQ investigation jobs, calls the RootX MCP server, persists retrieved evidence, and runs explainable correlation. The MCP server exposes validated tools over the simulated observability data. The LLM can help reason over retrieved evidence, but a deterministic investigator is used when no provider key is configured.
-
-```text
-React dashboard ── REST / Socket.IO ── Express API ── PostgreSQL
-                                           │
-                                           └── Redis / BullMQ ── Worker
-                                                                  │
-                                                           MCP client/server
-                                                                  │
-                                                    Simulated metrics, logs,
-                                                    traces, DB, Redis, deploys
+```mermaid
+flowchart TD
+    UI["React dashboard"] <-->|"REST and Socket.IO"| API["Express API and detector"]
+    API <--> PG["PostgreSQL"]
+    PG <--> W["BullMQ worker"]
+    W <--> R["Redis job queue"]
+    W <-->|"MCP over stdio"| MCP["Read-only evidence server"]
+    MCP --> PG
 ```
 
-Remediation is restricted to an allowlist of simulated actions. The application will store a pending request, check the user's role when approving, execute only the predefined simulation action, verify the resulting health, and write an audit record. No model output is executed as a command.
+1. The simulator records a baseline and subsequent abnormal samples. When a detection rule fires, the API transaction creates the incident, timeline event, investigation request, and evidence snapshot. PostgreSQL's advisory transaction lock prevents simultaneous triggers and conflicting workflow transitions.
+2. The worker reconciles eligible PostgreSQL records into Redis jobs with stable identifiers, bounded retries, and backoff. A restart can rediscover queued database records. The evidence server is scoped to one incident at startup and exposes only read tools. Metrics, logs, traces, database observations, cache observations and deployment records come from the saved snapshot.
+3. Correlation requires an observed breach, linked log and trace, and another supporting signal. Deployment hypotheses require the release to precede the breach. The confidence breakdown describes rule strength and timing. It is a heuristic score, not a statistical probability. Gemini, when configured, can prioritize retrieval and provide a cited summary.
+4. A pending recommendation requires an authenticated operator to approve it. Execution is requested separately and queued. The worker rechecks the approval, active scenario and permitted action, then records the simulated measurement and result. State changes and audit events commit together.
+5. Socket.IO publishes change notifications. The dashboard reloads data through authenticated REST and polls as a fallback. Prometheus scrapes application operations metrics. Grafana uses the provisioned Prometheus data source.
 
-## Phase status
+## Persistence and deployment
 
-- Phase 1: repository structure, PostgreSQL schema, API auth/RBAC foundation, seed script, local PostgreSQL/Redis Compose services, and dashboard shell.
-- Next: incident lifecycle and realistic scenario-backed telemetry; then queue, MCP tools, investigation/correlation, approval-gated remediation, dashboard data wiring, live updates, and full deployment/test documentation.
+PostgreSQL owns incidents, deployments, users, audit records, rules, evidence and run state. Redis handles delivery and retries for the separate worker. The frontend is a static Vite build behind nginx in Compose. PostgreSQL and Redis can be replaced by managed equivalents through environment variables. No AWS deployment is included.
+
+All telemetry and recovery actions refer to the local simulator. The data source models failure signals inside the simulator, so running the app does not induce faults in a real database, cache or production service. OpenTelemetry export and live service adapters are outside this simulator build. The API exposes an OpenAPI 3.1 description at `/api/openapi.json`.
