@@ -1,0 +1,30 @@
+name: Verify RootX Compose
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Start isolated local stack
+        run: |
+          cp .env.example .env
+          sed -i "s/^SEED_ADMIN_PASSWORD=.*/SEED_ADMIN_PASSWORD=$(openssl rand -hex 24)/;s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/" .env
+          docker compose up -d --build
+          curl -fsS --retry-all-errors --retry 30 --retry-delay 2 http://localhost:5173/api/health
+      - name: Verify all five scenarios and monitoring
+        run: |
+          set -a
+          . ./.env
+          set +a
+          ROOTX_TEST_URL=http://localhost:5173 npm run test:smoke
+          curl -fsS http://localhost:9090/-/ready
+          curl -fsS http://localhost:3000/api/health
+      - if: always()
+        run: docker compose down -v
