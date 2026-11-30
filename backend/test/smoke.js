@@ -55,6 +55,7 @@ try {
     assert.equal(incident.status, 'AWAITING_APPROVAL', JSON.stringify(incident.investigations));
     assert.equal(incident.investigations[0].provider, 'deterministic');
     assert.ok(incident.rootCauses[0].evidenceLinks.length >= 3);
+    assert.ok(incident.events.some((event) => event.type === 'TOOL_RESULT' && event.metadata.count > 0));
     assert.ok(incident.evidence.some(({ type }) => type === 'TRACE'));
     const investigation = await (await request(`/investigations/${incident.investigations[0].id}`)).json();
     assert.ok(investigation.investigation.evidence.length >= 3);

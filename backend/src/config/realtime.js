@@ -19,12 +19,13 @@ export function startRealtime(server, origin) {
     if (checking || !io.engine.clientsCount) return;
     checking = true;
     try {
-      const [simulation, incidents, runs] = await Promise.all([
+      const [simulation, incidents, events, runs] = await Promise.all([
         prisma.systemConfig.aggregate({ _max: { updatedAt: true } }),
         prisma.incident.aggregate({ _max: { updatedAt: true } }),
+        prisma.incidentEvent.aggregate({ _max: { createdAt: true } }),
         prisma.investigation.findFirst({ orderBy: { startedAt: { sort: 'desc', nulls: 'last' } }, select: { startedAt: true, status: true } }),
       ]);
-      const revision = JSON.stringify([simulation, incidents, runs]);
+      const revision = JSON.stringify([simulation, incidents, events, runs]);
       if (previous !== revision) io.emit('rootx:change');
       previous = revision;
     } catch (error) {

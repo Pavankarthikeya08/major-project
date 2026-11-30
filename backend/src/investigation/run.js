@@ -38,7 +38,18 @@ export async function investigate(id) {
   const provider = await makeProvider();
   const timeoutMs = Number(process.env.INVESTIGATION_TIMEOUT_MS || 45_000);
   const signal = AbortSignal.timeout(Number.isInteger(timeoutMs) ? Math.max(1000, Math.min(timeoutMs, 90_000)) : 45_000);
-  const evidence = await collectEvidence(run.incidentId, (names) => chooseTools(provider, run.question, names, signal), signal);
+  const evidence = await collectEvidence(run.incidentId,
+    (names) => chooseTools(provider, run.question, names, signal), signal,
+    (tool, count) => withSimulationLock(async (tx) => {
+      const active = await tx.investigation.findUnique({ where: { id }, select: { status: true } });
+      if (active?.status !== 'RUNNING') throw new Error('Investigation is no longer active.');
+      await tx.incidentEvent.create({ data: {
+        incidentId: run.incidentId, type: 'TOOL_RESULT',
+        message: `${tool} returned ${count} evidence record(s).`,
+        metadata: { investigationId: id, tool, count },
+      } });
+    }),
+  );
   const finding = correlate(evidence);
   const model = await summarize(provider, finding, evidence, run.question, signal);
   await withSimulationLock(async (tx) => {

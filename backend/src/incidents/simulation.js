@@ -117,7 +117,7 @@ export function startDetectionLoop() {
   return () => clearInterval(timer);
 }
 
-export async function applySimulationRecovery(tx, state, value) {
+export async function applySimulationRecovery(tx, state, value, verified) {
   const samples = [...state.samples.slice(-59), { at: new Date().toISOString(), value }];
-  await tx.systemConfig.update({ where: { key }, data: { value: { ...state, samples, active: false } } });
+  await tx.systemConfig.update({ where: { key }, data: { value: { ...state, samples, active: !verified } } });
 }

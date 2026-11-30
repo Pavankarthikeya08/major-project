@@ -28,3 +28,16 @@ test('a correlation finding requires matching trace and corroborating telemetry'
   rows[1].payload.traceId = 'other';
   assert.equal(correlate(rows), null);
 });
+
+test('failed recovery persists the observation and keeps the simulation active', async () => {
+  const { applySimulationRecovery } = await import('../src/incidents/simulation.js');
+  let stored;
+  const tx = { systemConfig: { update: async ({ data }) => { stored = data.value; } } };
+  const state = { active: true, incidentId: 'incident', samples: [{ at: new Date().toISOString(), value: 99 }] };
+  await applySimulationRecovery(tx, state, 45, false);
+  assert.equal(stored.samples.at(-1).value, 45);
+  assert.equal(stored.active, true);
+  await applySimulationRecovery(tx, stored, 20, true);
+  assert.equal(stored.samples.at(-1).value, 20);
+  assert.equal(stored.active, false);
+});

@@ -53,7 +53,7 @@ export async function executeRecovery(id) {
     const value = scenario.baseline;
     const verified = value <= rule.threshold;
     const result = { verified, value, threshold: rule.threshold, unit: scenario.unit };
-    if (verified) await applySimulationRecovery(tx, state, value);
+    await applySimulationRecovery(tx, state, value, verified);
     await tx.remediationApproval.update({ where: { id }, data: { status: 'EXECUTED', executedAt: new Date(), result } });
     await audit(tx, approval, 'EXECUTED', null, result);
     await tx.incident.update({ where: { id: approval.incidentId }, data: {
