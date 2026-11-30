@@ -4,9 +4,6 @@ R. T. Pavan Karthikeya — CVR College of Engineering, Hyderabad, India
 
 > Conference-style submission draft. Adapt formatting and metadata to the selected conference template before submission.
 
-R. T. Pavan Karthikeya
-CVR College of Engineering, Hyderabad, India
-RootX: Evidence-Grounded Incident Investigation and Guarded Recovery in a Local SRE Simulator
 **Abstract—**Incident response in distributed services requires operators to combine signals from metrics, logs, traces, databases, caches, and deployment history while avoiding unsafe changes during diagnosis. This paper presents RootX, a local, deterministic simulator for investigating service incidents and practicing controlled recovery. RootX generates five failure scenarios, detects threshold breaches, stores incident evidence in PostgreSQL, and dispatches investigation work through Redis and BullMQ. A worker invokes an incident-scoped, read-only Model Context Protocol (MCP) server to retrieve evidence. A rule-based correlator proposes a cause only when the triggering metric, trace-linked log, and scenario-specific supporting evidence agree. A confidence score is a transparent heuristic, not a calibrated probability. Remediation requires authenticated human approval and a separate execution request; execution changes only simulator state and is verified against a fresh measurement. We describe the architecture, workflow, implementation, and functional verification. Tests cover the five scenarios and key authorization and state-transition paths, while unit tests and the frontend production build pass. The current evaluation establishes functional coverage in a controlled simulator; it does not establish diagnostic accuracy on production incidents, operational performance at scale, or live infrastructure safety.
 **Index Terms—**incident management, site reliability engineering, observability, Model Context Protocol, human approval, simulation, remediation.
 ## I. INTRODUCTION
